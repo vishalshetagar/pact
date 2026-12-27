@@ -51,7 +51,7 @@ func token(ctx context.Context) string {
 			return value
 		}
 	}
-	// The GitHub CLI can reuse an existing keychain login for private repos.
+	// An existing GitHub CLI login is optional for public release downloads.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com")
@@ -93,8 +93,12 @@ func (u updater) get(ctx context.Context, route, accept string) (io.ReadCloser, 
 	}
 	resp.Body.Close()
 	switch resp.StatusCode {
-	case 401, 403, 404:
-		return nil, fmt.Errorf("GitHub returned %d. Check release availability and repository access with gh auth login or GH_TOKEN (Contents: read)", resp.StatusCode)
+	case http.StatusUnauthorized:
+		return nil, errors.New("GitHub rejected the configured credentials. Refresh or remove them to access public releases")
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		return nil, fmt.Errorf("GitHub returned %d. Check API rate limits and try again later", resp.StatusCode)
+	case http.StatusNotFound:
+		return nil, errors.New("GitHub could not find the requested release or asset")
 	default:
 		return nil, fmt.Errorf("GitHub release request returned HTTP %d", resp.StatusCode)
 	}

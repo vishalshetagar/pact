@@ -1,0 +1,74 @@
+Pact Source-Available License 1.0 (No AI Training)
+
+Copyright (c) 2026 Vishal Shetagar and contributors
+
+1. Scope and permission
+
+This license covers the Pact source code, executables, documentation, and
+other material distributed under this license (the "Software"). It applies
+to the rights held by the copyright holders. Third-party components remain
+subject to their own licenses.
+
+Subject to the conditions below, the copyright holders grant everyone
+worldwide, royalty-free permission to use, copy, modify, merge, publish,
+distribute, sublicense, and sell the Software, including for commercial
+purposes, and to allow others to do the same.
+
+2. Attribution and redistribution
+
+Include the copyright notice and this entire license with all copies or
+substantial portions of the Software, including in source and binary
+distributions. For binaries, you may provide these notices in accompanying
+documentation.
+
+Keep the restrictions in section 3 in effect for the Software, including
+in forks, modifications, and derivative works. You may not remove those
+restrictions or grant others permission to disregard them.
+
+3. No AI or machine learning training
+
+You may not use the Software, in whole or in part, in its original or
+modified form, as training material for any artificial intelligence or
+machine learning model. This restriction applies to all models and to
+commercial, noncommercial, research, and personal uses.
+
+In particular, you may not
+
+  (a) use the Software to pretrain, train, fine-tune, or distill a model,
+      or otherwise use the Software to learn or adjust model parameters,
+
+  (b) collect, prepare, include, or distribute the Software as part of a
+      dataset intended or used for any of those purposes, or
+
+  (c) circumvent these conditions by transforming the Software into
+      another representation or generating synthetic training examples
+      from it for those purposes.
+
+You may not authorize another person or service to do any of the above
+on your behalf.
+
+4. Permitted AI-assisted development
+
+You may use the Software with AI tools for inference, including to read,
+explain, generate, review, test, debug, and modify code, provided the
+Software is not used as training material under section 3. You may use
+Pact to coordinate work on independent projects, including AI projects.
+
+This license does not extend to independent code, data, or outputs merely
+because they were created or processed using Pact. Portions of the Software
+incorporated into those materials remain subject to this license.
+
+5. Other rights
+
+This license does not limit uses that applicable law permits without
+permission from the copyright holders. It does not grant rights to use
+third-party material beyond those available under its own terms.
+
+6. Warranty and liability
+
+The Software is provided "as is", without express or implied warranties,
+including warranties of merchantability, fitness for a particular purpose,
+and noninfringement. To the extent permitted by applicable law, the authors
+and copyright holders are not liable for claims, damages, or other liability
+arising from the Software, its use, or its distribution, whether in contract,
+tort, or otherwise.
