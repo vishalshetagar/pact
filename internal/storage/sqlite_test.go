@@ -93,3 +93,26 @@ func TestSaveRunRollsBackOnAttemptFailure(t *testing.T) {
 		t.Fatalf("partially saved run: %+v, %v", saved, err)
 	}
 }
+
+func TestConcurrentFirstOpen(t *testing.T) {
+	dir := t.TempDir()
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			db, err := Open(dir)
+			if err == nil {
+				_, err = db.Latest()
+				db.Close()
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+}

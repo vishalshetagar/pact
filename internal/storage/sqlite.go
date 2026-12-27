@@ -2,11 +2,15 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/gofrs/flock"
 
 	_ "modernc.org/sqlite"
 
@@ -19,6 +23,20 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	// Starting the host and a status client together must not race to
+	// enable WAL or upgrade a read transaction into the first schema write.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	lock := flock.New(filepath.Join(dir, "schema.lock"))
+	locked, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return nil, errors.New("workstation database is being initialized")
+	}
+	defer lock.Unlock()
+
 	db, e := sql.Open("sqlite", filepath.Join(dir, "state.sqlite"))
 	if e != nil {
 		return nil, e
