@@ -1,1 +1,11 @@
+# Private planning and architecture notes
 /docs/
+
+# Local builds, release artifacts and Go test output
+/bin/
+/pact
+/pact.exe
+*.test
+*.test.exe
+/coverage.out
+/coverage.html
