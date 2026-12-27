@@ -4,7 +4,7 @@ Keep the executable thin and put tests next to the code they exercise. Use `inte
 
 ## Contribution license
 
-By submitting a contribution, you agree to provide it under the [Pact Source-Available License 1.0 (No AI Training)](LICENSE). Submit only material you have the right to license. AI-assisted contributions are welcome. When sharing Pact source or documentation with a tool, use a provider and settings that exclude those inputs from training.
+By submitting a contribution, you agree to provide it under the [MIT NON-AI License](LICENSE). Submit only material you have the right to license under those terms.
 
 ## Source layout
 

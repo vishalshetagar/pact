@@ -90,6 +90,4 @@ To install for your user, run `go run ./cmd/pact install`. See [Contributing](CO
 
 ## License
 
-Pact is **source-available** under the [Pact Source-Available License 1.0 (No AI Training)](LICENSE). You may use, modify, fork, and redistribute Pact, including commercially, with attribution and the license intact.
-
-AI-assisted development is allowed. Using Pact's code or documentation as model training data, including for fine-tuning or distillation, is prohibited. The license does not apply to independent projects simply because you use Pact to build them.
+Pact is source-available under the [MIT NON-AI License](LICENSE). It permits commercial use, modification, and redistribution, subject to its notice requirements. It prohibits using Pact or its derivatives to train or improve machine learning algorithms or including them in datasets for those purposes.
