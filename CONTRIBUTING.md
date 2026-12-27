@@ -7,7 +7,7 @@ Start with the [package map](README.md#source-layout). Keep the executable thin 
 Use the Go toolchain specified in `go.mod` and a Git installation on PATH. The default suite creates disposable repositories and uses loopback connections. It needs no paid inference.
 
 ```sh
-gofmt -w cmd internal
+gofmt -w cmd internal scripts/package
 go mod tidy -diff
 go mod verify
 go vet ./...
@@ -36,6 +36,6 @@ Before deploying an upgrade, stop Pact on the affected machine and back up its p
 
 1. Run the checks above and confirm the Windows, macOS and Linux CI jobs pass. Native execution is required to validate platform-specific sockets, child process cleanup and credential storage.
 2. On a trusted LAN, pair two physical machines, launch a disposable run, pause a worker and verify reassignment. Restart the host, reconnect, and verify the final branch and check evidence.
-3. Update `internal/buildinfo/version.go` and the README together. Run `./scripts/release.ps1` from PowerShell. Verify each binary against `bin/SHA256SUMS` before distribution.
+3. Update `internal/buildinfo/version.go` and the README together. Run `./scripts/release.ps1` from PowerShell. Verify each binary against `bin/release/SHA256SUMS` before distribution. Publish all five platform assets and the checksum manifest together under a stable `vX.Y.Z` tag matching the binary version.
 
 Keep local plans under the ignored `docs/` directory. Publish user-facing behavior and compatibility changes in the README.

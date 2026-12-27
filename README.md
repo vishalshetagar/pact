@@ -4,20 +4,43 @@
 
 pact coordinates a team of Codex laptops over the same private network. One laptop hosts a **workstation** for one Git repository. A single implementation instruction starts a **run**. The host also takes assignments, assembles the results on a local branch and checks that exact revision before review.
 
-This is **1.0.0-rc.1**. Start with a disposable project and trusted teammates. There is no hosted coordination service, web dashboard or required GitHub integration. Codex inference still goes to the provider on each laptop.
+This is **1.0.0**. Start with a disposable project and trusted teammates. There is no hosted coordination service, web dashboard or required GitHub integration. Codex inference still goes to the provider on each laptop.
 
-## Try it
+## Install
 
-On Windows, from the source directory, build with Go 1.26.3 or newer. Skip the build if you already have the executable.
+Download your platform from [GitHub Releases](https://github.com/vishalshetagar/pact/releases/latest). Use the installer from **Assets**. The GitHub source archives contain the source code only.
 
-```powershell
-go build -o bin/pact.exe ./cmd/pact
-Set-Alias -Name pact -Value (Resolve-Path .\bin\pact.exe).Path
+| Computer | Download | Run |
+| --- | --- | --- |
+| Windows x64 | `pact-setup-windows-amd64.exe` | Double-click the executable |
+| Mac with Apple silicon | `pact-darwin-arm64.tar.gz` | Extract and open `Install Pact.command` |
+| Mac with Intel processor | `pact-darwin-amd64.tar.gz` | Extract and open `Install Pact.command` |
+| Linux x64 | `pact-linux-amd64.tar.gz` | Extract and run `./install.sh` in the extracted folder |
+| Linux ARM64 | `pact-linux-arm64.tar.gz` | Extract and run `./install.sh` in the extracted folder |
+
+The installer adds Pact to your user PATH. No administrator rights or shell alias are required. Fully close and reopen the terminal application, then try these commands.
+
+```sh
+pact --help
+pact --version
 pact demo
 pact doctor
 ```
 
-On macOS and Linux use `go build -o bin/pact ./cmd/pact`. Put the executable on PATH as `pact` or use its absolute path. The PowerShell alias lasts for one terminal session. In additional terminals use the executable path or set the alias again.
+Windows installs in `%LOCALAPPDATA%\Programs\Pact`. macOS and Linux use `~/.local/bin` and update Bash, Zsh, Fish or POSIX login profiles. Running `pact install` again repairs PATH. Release files are unsigned, so your operating system may request approval or restrict execution.
+
+## Update
+
+```sh
+pact update --check
+pact update
+```
+
+Pact reads the latest stable GitHub release and selects the matching OS and CPU. It checks the download size and SHA-256 against GitHub's release metadata before replacing the running executable. Restart active Pact processes after an upgrade. No source checkout or Go compiler is needed for updates.
+
+While this repository is private, sign into GitHub with an account that can read it to download assets. For updates, Pact uses `GH_TOKEN`, `GITHUB_TOKEN` or an existing `gh auth login` for github.com. A fine-grained token needs only read access to repository contents. You can also rerun a downloaded installer.
+
+## Prerequisites
 
 The offline demo needs Git and Go. It combines two simulated assignments in a temporary weather repository and runs a real test. The doctor checks Git, Codex login, isolated thread startup, sandboxed command execution and LAN interfaces. It does not submit a model turn.
 
@@ -142,12 +165,15 @@ Write paths are exact project-relative files or directories without trailing sla
 | `internal/storage/` | SQLite migrations, transactional run state and recovery data |
 | `internal/discovery/`, `internal/pairing/`, `internal/transport/` | LAN discovery, device identities, message framing and local sockets |
 | `internal/tui/`, `internal/mcpbridge/` | Terminal status views and local MCP tools |
+| `internal/distribution/` | User installation, PATH setup and verified GitHub updates |
 | `internal/demo/`, `internal/buildinfo/` | Disposable example project and shared version |
 | `scripts/`, `.github/workflows/` | Release builds and continuous integration |
 
 See [Contributing](CONTRIBUTING.md) for the concurrency rules, upgrade procedure and release checks.
 
 ## Build and test
+
+From source, use Go 1.26.3 or newer. Run `go run ./cmd/pact install` to install the CLI for your user.
 
 ```powershell
 go mod verify
@@ -161,4 +187,4 @@ Remove-Item Env:PACT_TEST_CODEX
 ./scripts/release.ps1
 ```
 
-The opt-in tests start the local CLI, inspect coarse limits, run a disposable sandbox test and exercise a full planning, editing and integration run against a deterministic local provider. They do not request paid model inference. The release script writes Windows x64 and Linux/macOS x64 and ARM64 binaries plus `SHA256SUMS` under `bin/`. Check hashes after transferring artifacts. On Unix, set executable permission if needed.
+The opt-in tests start the local CLI, inspect coarse limits, run a disposable sandbox test and exercise a full planning, editing and integration run against a deterministic local provider. They do not request paid model inference. The release script writes all five installers and `SHA256SUMS` under `bin/release/`. Check hashes after transferring artifacts. On Unix, set executable permission if needed.

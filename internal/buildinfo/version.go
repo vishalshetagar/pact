@@ -1,4 +1,5 @@
 // Package buildinfo provides the version used by the CLI and protocol adapters.
 package buildinfo
 
-const Version = "1.0.0-rc.1"
+// Version is also settable with -ldflags -X for upgrade smoke tests.
+var Version = "1.0.0"
