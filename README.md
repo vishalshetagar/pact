@@ -4,7 +4,7 @@
 
 pact coordinates a team of Codex laptops over the same private network. One laptop hosts a **workstation** for one Git repository. A single implementation instruction starts a **run**. The host also takes assignments, assembles the results on a local branch and checks that exact revision before review.
 
-This is **1.0.0**. Start with a disposable project and trusted teammates. There is no hosted coordination service, web dashboard or required GitHub integration. Codex inference still goes to the provider on each laptop.
+This is **1.0.1**. Start with a disposable project and trusted teammates. There is no hosted coordination service, web dashboard or required GitHub integration. Codex inference still goes to the provider on each laptop.
 
 ## Install
 
@@ -27,7 +27,7 @@ pact demo
 pact doctor
 ```
 
-Windows installs in `%LOCALAPPDATA%\Programs\Pact`. macOS and Linux use `~/.local/bin` and update Bash, Zsh, Fish or POSIX login profiles. Running `pact install` again repairs PATH. Release files are unsigned, so your operating system may request approval or restrict execution.
+Windows installs in `%LOCALAPPDATA%\Programs\Pact`. macOS and Linux use `~/.local/bin` and update Bash, Zsh, Fish or POSIX login profiles. Running `pact install` again repairs PATH. Pact signs the checksums for all five downloads. Windows and macOS can still show publisher warnings because these signatures are separate from Authenticode and Apple notarization.
 
 ## Update
 
@@ -36,9 +36,31 @@ pact update --check
 pact update
 ```
 
-Pact reads the latest stable GitHub release and selects the matching OS and CPU. It checks the download size and SHA-256 against GitHub's release metadata before replacing the running executable. Restart active Pact processes after an upgrade. No source checkout or Go compiler is needed for updates.
+Pact reads the latest stable GitHub release and selects the matching OS and CPU. From v1.0.1 onward, Pact checks the Ed25519 signature with its built-in public key, matches the signed version and filename to the GitHub release, then verifies the download size and SHA-256 before replacing the executable. Restart active Pact processes after an upgrade. No source checkout or Go compiler is needed for updates.
 
 While this repository is private, sign into GitHub with an account that can read it to download assets. For updates, Pact uses `GH_TOKEN`, `GITHUB_TOKEN` or an existing `gh auth login` for github.com. A fine-grained token needs only read access to repository contents. You can also rerun a downloaded installer.
+
+### Verify an installer
+
+Download `SHA256SUMS` and `SHA256SUMS.sig` from the same release as the installer. Keep all three files together with their original names. With an already trusted Pact v1.0.1 or newer, run this command, substituting your installer filename.
+
+```sh
+pact verify pact-setup-windows-amd64.exe
+```
+
+**First install or upgrade from v1.0.0** — v1.0.0 checks GitHub digests only. To verify the first signed download independently, use a trusted copy of [Pact's release public key](internal/distribution/pact-release.pem) with OpenSSL 3. Compare its SHA-256 fingerprint through a trusted channel. The fingerprint below covers the PEM file with LF line endings.
+
+```text
+6a33ea52dfa481e25d618fb65e9d2c9acc8abceca3dc8a6f096699989777eac2
+```
+
+```sh
+openssl dgst -sha256 pact-release.pem
+openssl pkeyutl -verify -rawin -pubin -inkey pact-release.pem -in SHA256SUMS -sigfile SHA256SUMS.sig
+openssl dgst -sha256 pact-setup-windows-amd64.exe
+```
+
+Confirm the signature succeeds and the version at the top of `SHA256SUMS` matches the intended release. Compare the installer hash to its exact filename in that file before running it.
 
 ## Prerequisites
 

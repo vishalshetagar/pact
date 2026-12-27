@@ -36,6 +36,10 @@ Before deploying an upgrade, stop Pact on the affected machine and back up its p
 
 1. Run the checks above and confirm the Windows, macOS and Linux CI jobs pass. Native execution is required to validate platform-specific sockets, child process cleanup and credential storage.
 2. On a trusted LAN, pair two physical machines, launch a disposable run, pause a worker and verify reassignment. Restart the host, reconnect, and verify the final branch and check evidence.
-3. Update `internal/buildinfo/version.go` and the README together. Run `./scripts/release.ps1` from PowerShell. Verify each binary against `bin/release/SHA256SUMS` before distribution. Publish all five platform assets and the checksum manifest together under a stable `vX.Y.Z` tag matching the binary version.
+3. Bump `internal/buildinfo/version.go` and the README together. Use `go run ./scripts/package` to build unsigned test assets in `bin/release/`. The first line of `SHA256SUMS` binds the hashes to the release tag.
+4. Push to `master`. When native tests and packaging pass for a new version, the `signed-release` job validates the five assets, signs the manifest and verifies the signature before creating a GitHub draft. Review the draft, target commit and release notes, then publish it. Rerun the workflow from `master` if required. Existing versions are skipped.
+5. Verify a downloaded installer using a trusted Pact binary and check that `pact update --check` identifies the release from an older signed client.
+
+The `pact-release` GitHub environment is restricted to `master`. Its `PACT_SIGNING_KEY` secret holds a base64-encoded PKCS#8 Ed25519 private key. Never print the secret, put it in a repository file or expose it to tests and pull requests. Treat changes to the release workflow and the default branch as privileged. The public verification key is `internal/distribution/pact-release.pem`. For planned rotation, ship a transition version that trusts the next key while signing it with the existing one.
 
 Keep local plans under the ignored `docs/` directory. Publish user-facing behavior and compatibility changes in the README.

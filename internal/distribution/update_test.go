@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,7 +26,52 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func fakeGitHub(t *testing.T, rel release, body []byte, calls *int) updater {
 	t.Helper()
-	return updater{token: "fixture", client: &http.Client{CheckRedirect: redirects, Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+	return signedGitHub(t, rel, body, calls, "")
+}
+
+func signedGitHub(t *testing.T, rel release, body []byte, calls *int, problem string) updater {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := rel.Tag
+	if problem == "stale version" {
+		tag = "v1.0.1"
+	}
+	name := AssetName(runtime.GOOS, runtime.GOARCH)
+	if problem == "wrong platform" {
+		name = "other"
+	}
+	sum := sha256.Sum256(body)
+	if len(rel.Assets) > 0 && problem != "different digest" {
+		decoded, err := hex.DecodeString(strings.TrimPrefix(rel.Assets[0].Digest, "sha256:"))
+		if err == nil {
+			copy(sum[:], decoded)
+		}
+	}
+	if problem == "different digest" {
+		sum[0] ^= 1
+	}
+	sums := fmt.Appendf(nil, "# pact release %s\n%x  %s\n", tag, sum, name)
+	if problem == "duplicate" {
+		sums = fmt.Appendf(sums, "%x  %s\n", sum, name)
+	}
+	sig := ed25519.Sign(priv, sums)
+	if problem == "bad signature" {
+		sig[0] ^= 1
+	}
+	if problem == "altered manifest" {
+		sums[0] ^= 1
+	}
+	rel.Assets = append(rel.Assets, asset{ID: 13, Name: sumsName, Size: int64(len(sums))})
+	if problem != "unsigned" {
+		rel.Assets = append(rel.Assets, asset{ID: 14, Name: sigName, Size: int64(len(sig))})
+	}
+	if problem == "duplicate manifest" {
+		rel.Assets = append(rel.Assets, rel.Assets[1])
+	}
+	return updater{key: pub, token: "fixture", client: &http.Client{CheckRedirect: redirects, Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		(*calls)++
 		if req.Header.Get("Authorization") != "Bearer fixture" {
 			t.Fatal("missing authentication")
@@ -33,6 +80,10 @@ func fakeGitHub(t *testing.T, rel release, body []byte, calls *int) updater {
 		switch req.URL.String() {
 		case apiRoot + "latest":
 			data, _ = json.Marshal(rel)
+		case apiRoot + "assets/13":
+			data = sums
+		case apiRoot + "assets/14":
+			data = sig
 		case apiRoot + "assets/12":
 			if req.Header.Get("Accept") != "application/octet-stream" {
 				t.Fatal("asset not requested as binary")
@@ -61,7 +112,11 @@ func TestCheckAndDowngrade(t *testing.T) {
 		calls := 0
 		u := fakeGitHub(t, artifact([]byte("body")), nil, &calls)
 		msg, err := u.run(t.Context(), tc.current, "", tc.check)
-		if err != nil || calls != 1 || !strings.Contains(msg, tc.summary) {
+		wantCalls := 1
+		if tc.check {
+			wantCalls = 3
+		}
+		if err != nil || calls != wantCalls || !strings.Contains(msg, tc.summary) {
 			t.Fatalf("%q requests=%d err=%v", msg, calls, err)
 		}
 	}
@@ -159,7 +214,7 @@ func TestInstallAndUpdateExecutable(t *testing.T) {
 	if _, err := u.run(t.Context(), "v1.0.0", dest, false); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 {
+	if calls != 4 {
 		t.Fatalf("%d downloads", calls)
 	}
 	out, err := exec.CommandContext(t.Context(), dest, "--help").CombinedOutput()

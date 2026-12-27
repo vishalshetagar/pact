@@ -1,5 +1,5 @@
 name: pact
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 concurrency:
@@ -64,17 +64,75 @@ jobs:
           $env:PATH = [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:PATH
           pact --help
   packages:
-    needs: verify
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - shell: pwsh
-        run: ./scripts/release.ps1
+      - run: go run ./scripts/package
       - uses: actions/upload-artifact@v4
         with:
           name: pact-binaries
           path: bin/release/
+  signed-release:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: [verify, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pact-release
+    permissions:
+      contents: write
+    steps:
+      - name: Retrieve the tested build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pact-binaries
+          path: release
+      - name: Validate release contents and skip published versions
+        id: check
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          header="$(head -n 1 SHA256SUMS)"
+          [[ "$header" =~ ^#\ pact\ release\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          tag="${BASH_REMATCH[1]}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName')"
+          if grep -Fxq "$tag" <<< "$tags"; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          installers=(pact-setup-windows-amd64.exe pact-{darwin,linux}-{amd64,arm64}.tar.gz)
+          diff <(printf '%s\n' "${installers[@]}" | sort) <(tail -n +2 SHA256SUMS | cut -c 67- | sort)
+          sha256sum --check --strict SHA256SUMS
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/internal/distribution/pact-release.pem?ref=$GITHUB_SHA" > pact-release.pem
+          echo "create=true" >> "$GITHUB_OUTPUT"
+      - name: Sign and verify the versioned checksums
+        if: steps.check.outputs.create == 'true'
+        working-directory: release
+        env:
+          PACT_SIGNING_KEY: ${{ secrets.PACT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          openssl pkeyutl -sign -rawin -keyform DER \
+            -inkey <(printf '%s' "$PACT_SIGNING_KEY" | base64 --decode) \
+            -in SHA256SUMS -out SHA256SUMS.sig
+          unset PACT_SIGNING_KEY
+          openssl pkeyutl -verify -rawin -pubin -inkey pact-release.pem \
+            -in SHA256SUMS -sigfile SHA256SUMS.sig
+      - name: Create a draft for maintainer review
+        if: steps.check.outputs.create == 'true'
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --title "Pact $RELEASE_TAG" --generate-notes \
+            pact-setup-windows-amd64.exe pact-{darwin,linux}-{amd64,arm64}.tar.gz \
+            SHA256SUMS SHA256SUMS.sig pact-release.pem

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -39,6 +40,7 @@ type release struct {
 	Assets            []asset
 }
 type updater struct {
+	key    ed25519.PublicKey
 	client *http.Client
 	token  string
 }
@@ -170,7 +172,11 @@ func unpack(file io.Reader, dest string) error {
 func Update(ctx context.Context, check bool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	u := updater{client: &http.Client{CheckRedirect: redirects}, token: token(ctx)}
+	key, err := releaseKey()
+	if err != nil {
+		return "", err
+	}
+	u := updater{key: key, client: &http.Client{CheckRedirect: redirects}, token: token(ctx)}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -194,28 +200,26 @@ func (u updater) run(ctx context.Context, current, dest string, check bool) (str
 	if name == "" {
 		return "", errors.New("no release builds for this platform")
 	}
-	for _, a := range rel.Assets {
-		if a.Name != name {
-			continue
-		}
-		if check {
-			return "Pact " + rel.Tag + " is available. Run pact update to install it.", nil
-		}
-		f, err := u.download(ctx, a)
-		if err != nil {
-			return "", err
-		}
-		defer os.Remove(f.Name())
-		defer f.Close()
-		if runtime.GOOS == "windows" {
-			err = replace(dest, f)
-		} else {
-			err = unpack(f, dest)
-		}
-		if err != nil {
-			return "", fmt.Errorf("install update: %w", err)
-		}
-		return "Updated Pact from " + current + " to " + rel.Tag + ". Restart any running workstations to use it.", nil
+	a, err := u.verifiedAsset(ctx, rel, name)
+	if err != nil {
+		return "", fmt.Errorf("verify %s: %w", rel.Tag, err)
 	}
-	return "", fmt.Errorf("release %s is missing %s", rel.Tag, name)
+	if check {
+		return "Pact " + rel.Tag + " is available. Run pact update to install it.", nil
+	}
+	f, err := u.download(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if runtime.GOOS == "windows" {
+		err = replace(dest, f)
+	} else {
+		err = unpack(f, dest)
+	}
+	if err != nil {
+		return "", fmt.Errorf("install update: %w", err)
+	}
+	return "Updated Pact from " + current + " to " + rel.Tag + ". Restart any running workstations to use it.", nil
 }

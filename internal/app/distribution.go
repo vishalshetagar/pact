@@ -29,3 +29,12 @@ func updateCLI(c *cobra.Command, _ []string) error {
 	fmt.Fprintln(c.OutOrStdout(), msg)
 	return nil
 }
+
+func verifyCLI(c *cobra.Command, args []string) error {
+	tag, err := distribution.VerifyFile(args[0])
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.OutOrStdout(), "Verified Pact %s signature and SHA-256 for %q.\n", tag, args[0])
+	return nil
+}

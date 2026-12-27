@@ -19,6 +19,7 @@ func Command() *cobra.Command {
 		return c
 	}
 	add("install", "Install Pact for this user and configure PATH", 0, installCLI)
+	add("verify FILE", "Verify an installer with the adjacent SHA256SUMS and SHA256SUMS.sig", 1, verifyCLI)
 	add("update", "Install the latest stable Pact release from GitHub", 0, updateCLI).Flags().Bool("check", false, "Check for an update without installing it")
 	add("doctor", "Check local Git, Codex and LAN prerequisites", 0, func(c *cobra.Command, _ []string) error { return doctor(c.Context()) })
 	add("demo", "Run an offline two-worker example with a real Git branch and Go test", 0, func(c *cobra.Command, _ []string) error { return runDemo(c.Context()) })

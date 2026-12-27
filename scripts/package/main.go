@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vishalshetagar/pact/internal/buildinfo"
 	"github.com/vishalshetagar/pact/internal/distribution"
 )
 
@@ -37,6 +38,7 @@ func build(out, target string) error {
 	}
 	defer os.RemoveAll(work)
 	var sums bytes.Buffer
+	fmt.Fprintf(&sums, "# pact release v%s\n", buildinfo.Version)
 	platforms := []string{"windows/amd64", "darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
 	if target != "" {
 		platforms = []string{target}
