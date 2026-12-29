@@ -84,6 +84,10 @@ func (m monitor) View() string {
 		title = "pact   /   connecting…"
 	}
 	var rows []string
+	usage := r.Report()
+	if len(r.Usage) > 0 {
+		rows = append(rows, fmt.Sprintf("OBSERVED TOKENS   %d total   %d uncached input   %d cached   %d output", usage.Observed.Total, usage.Observed.Uncached, usage.Observed.Cached, usage.Observed.Output))
+	}
 	if m.tab == "a" || m.tab == "s" {
 		rows = append(rows, "AGENTS")
 		sort.Slice(s.Workers, func(i, j int) bool { return s.Workers[i].Name < s.Workers[j].Name })
@@ -100,13 +104,22 @@ func (m monitor) View() string {
 					}
 				}
 			}
+			if v, ok := usage.ByDevice[w.Name]; ok {
+				state += fmt.Sprintf("   %d tokens", v.Total)
+			}
 			rows = append(rows, fmt.Sprintf("  %-25s   %-13s %s", w.Name, w.Capacity, state))
+			if m.tab == "a" {
+				rows = append(rows, "    tools  "+strings.Join(w.Tools, ", "))
+			}
 		}
 	}
 	if m.tab == "t" || m.tab == "s" {
 		rows = append(rows, "TASKS")
 		for _, t := range r.Tasks {
-			rows = append(rows, fmt.Sprintf("  %-10s  %-14s %s  %s", t.State, t.ID, t.Goal, t.Progress))
+			rows = append(rows, fmt.Sprintf("  %-10s  %-14s %-15s %s", t.State, t.ID, t.Owner, t.Goal))
+			for _, line := range details(t) {
+				rows = append(rows, "    "+line)
+			}
 		}
 	}
 	if m.tab == "l" || m.tab == "s" {

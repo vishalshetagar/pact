@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -66,12 +67,24 @@ func Probe(ctx context.Context) error {
 	return nil
 }
 
+// Windows installers can update the system PATH after the worker starts.
+// Resolve the official Go location without trusting a path from a peer.
+func ResolveTool(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err != nil && runtime.GOOS == "windows" && name == "go" {
+		if root := os.Getenv("ProgramFiles"); filepath.IsAbs(root) {
+			return exec.LookPath(filepath.Join(root, "Go", "bin", "go.exe"))
+		}
+	}
+	return path, err
+}
+
 func CheckCommand(ctx context.Context, dir string, command []string) (project.Evidence, error) {
 	ev := project.Evidence{Command: command, Exit: -1}
 	if len(command) == 0 {
 		return ev, errors.New("no test command")
 	}
-	exe, e := exec.LookPath(command[0])
+	exe, e := ResolveTool(command[0])
 	if e != nil {
 		return ev, e
 	}

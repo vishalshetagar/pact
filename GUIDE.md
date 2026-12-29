@@ -102,6 +102,12 @@ Write paths are exact project-relative files or directories without trailing sla
 
 ## Start from Codex
 
+Use matching Pact 1.1 builds on the host and joined laptops. Install the lead skill with `pact install-skill`. From a source checkout, run `go run ./cmd/pact install-skill`. The directory [skills/pact](skills/pact) is also a standalone Codex skill. The installer copies it to `$CODEX_HOME/skills/pact` or `~/.codex/skills/pact`. An identical copy is safe to reinstall. Back up or move a customized copy before replacing it.
+
+Start a new Codex session in the project and ask “Use $pact to coordinate the implementation plan across the available devices. Have each owner publish shared interfaces early, flag decisions for me, and verify the assembled result.” For a read-only check, ask “Use $pact to tell me what each device is editing and where we are blocked.”
+
+The skill works with the CLI. Every Pact worker receives the bundled worker protocol in its isolated task, even without the skill installed on that laptop.
+
 The lead can use `pact mcp` as an optional stdio MCP server. Start the workstation first. In a trusted project's `.codex/config.toml`, set absolute paths for your machine.
 
 ```toml
@@ -113,7 +119,26 @@ cwd = '/Users/alex/projects/weather-mcp'
 
 Keep this machine-specific configuration outside the Git snapshot. For example, add `.codex/config.toml` to `.git/info/exclude` before creating the file.
 
-In an interactive Codex session, ask “Use Pact to implement the plan across all available devices.” The lead tools are `start_run`, `get_run_status`, and `list_blockers`. Workers receive separate task tools inside isolated threads.
+The lead tools are `start_run`, `get_activity`, `get_run_status`, `list_blockers`, `read_messages`, `send_message` and `get_usage`. Starting a run spends provider usage. Only the local lead CLI can retry, reassign, credit a device or change workstation settings.
+
+## Live coordination
+
+Follow the current run from a second terminal on either device. Use the task IDs and device names shown by `pact status --json`.
+
+```sh
+pact activity
+pact message "Which event shape will you publish? Leave ui/ to the panel task." --to rules
+pact message "The integration test depends on both tasks."
+pact inbox --watch
+```
+
+- `pact activity` shows connected devices, unfinished assignments and the latest published interface previews. For the full text of an interface, use `pact inbox --after N` with N one less than its sequence number.
+- Use `--to host` for the lead, a device ID for a laptop or a task ID for its current owner. Omit `--to` to broadcast. Task messages are available to replacement owners. Use `--to task:ID` when the task name matches a device or the reserved name `host`. A message is project data and cannot change file permissions or grant command approval.
+- `pact inbox --after N` reads up to 60 visible notes for the current run. Use the last `seq` to continue. The lead can use `pact history` for a longer audit across runs, including handoffs and manual checkpoints. Private messages stay scoped to participants. The host stores the project database.
+- Workers use `list_active_work` and `report_progress` to coordinate ownership and `send_message` for questions. They can `publish_contract` with a stable topic such as `cut-event`, `record_decision`, `report_blocker` or `notify_lead`. The host rejects outdated submissions until the new agreement has been seen. Check the inbox for notices.
+- Workers start with a plan excerpt, direct prerequisite previews, recent communication and the current interface for each publishing task and topic. They can request more with `read_plan`, `read_handoff`, `get_task_context` and `read_messages`. Automatic checkpoints track file changes separately. Incoming messages can ride along on tool results approximately every 12 seconds during active work. A worker waiting on model output or a long check sees them on its next tool call.
+- Schedule independent paths together. A laptop that is the sole match for a ready tool requirement gets priority for that task. The host runs all mandatory checks. When a matching, locally approved check lacks its executable on an implementation laptop, the worker can report it as deferred and finish its edits. A deferred check has no passing evidence. A failed check or unfinished task must be reported. Verification-only work that lacks the tool can move to a capable device.
+- `pact usage` reports observed input, cached and uncached input, output, reasoning and total tokens by device and thread attempt, including planner calls. Cached input and reasoning already count toward input and output. Missing reports are unknown. The timing fields measure milliseconds with at least one lease (`busy_ms`), two or more leases (`parallel_ms`) and the sum across workers (`worker_ms`). These include preparation and waiting. Compare similar runs before drawing conclusions about speed or cost.
 
 ## Device controls
 
@@ -122,10 +147,15 @@ Use another terminal while the host or join session stays open. Add `--workstati
 | Command | Effect |
 | --- | --- |
 | `pact pause` / `pact resume` | Request a checkpoint and release local work, or offer this device again. |
+| `pact refresh` | Rescan this device’s tools and refresh its capacity. The worker also checks periodically. Windows workers recognize Go under Program Files even if their original PATH predates installation. For other new PATH entries, reopen the terminal and reconnect. |
 | `pact approvals` | Inspect pending commands, directories, request IDs, and expiry times. |
 | `pact approve ID` / `pact reject ID` | Resolve a one-time local request. Each expires after two minutes. |
 | `pact leave` | Disconnect and forget membership after a successful departure. Ctrl+C disconnects but keeps enrollment. |
 | `pact revoke DEVICE_ID` | Remove a device and invalidate its assignment. Close enrollment first if its owner knows the password. |
+| `pact reassign TASK --to DEVICE` | Queue unfinished work for a connected, capable device and invalidate the previous lease. An accepted checkpoint is restored if its source files still match. |
+| `pact retry --failed` | Requeue failed and interrupted tasks after resolving their cause. Keep integrated commits and independent work. |
+| `pact recover` | Resume a blocked plan or rerun required checks on its saved integration commit. The pinned plan, branch tip and required checks must still match. |
+| `pact credit DEVICE "Name <email>"` | Set a trusted Git co-author for future commits from that device. Use `-` as the identity to clear it. |
 | `pact cancel RUN_ID` | Stop the run and retain the branch and history. |
 | `pact stop` | Stop the host while preserving workstation state. |
 | `pact host "Weather MCP"` | Reopen a saved workstation. Add `--rotate-password` on the LAN to replace the enrollment password. Revoke existing certificates individually. |
@@ -148,7 +178,9 @@ git diff "$($run.base)...$($run.branch)"
 $run.evidence
 ```
 
-The host uses a separate Git index and leaves your checkout intact. A failing suite can trigger up to two repair attempts. For a blocked run, read the reason and inspect the existing branch before starting another run.
+The host creates integration commits with its Git identity and includes the task and device in the subject. A joined laptop submits a patch. It does not independently push to GitHub. When a contributor supplies a trusted identity, the lead can use `pact credit` before integration to include a `Co-authored-by` trailer. Publishing is a separate decision.
+
+An ordinary task failure lets unrelated work finish. Dependent tasks wait. Inspect `retry`, `waiting`, reported progress, changed files and the latest checkpoint before reassigning or retrying. An invalid patch or unsafe integration can still stop the run immediately. A failing suite can trigger up to two repair tasks. Fix infrastructure errors before using `pact recover`. If planning never produced tasks or a branch changed outside Pact, inspect the repository before starting a new run.
 
 After a connection interruption, workers try to reconnect to the pinned host. If discovery is blocked, rejoin with the current address. Reopening a host invalidates old leases. A worker can resume from the last accepted checkpoint if the affected files still match. Pact has no automatic host failover.
 

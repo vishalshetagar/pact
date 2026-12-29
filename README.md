@@ -51,7 +51,7 @@ Two simulated workers edit a temporary repository. PACT runs a real Go test on t
 
 ## Run with a team
 
-Connect the laptops to the same trusted network. Each needs Git, an authenticated Codex CLI, an OS credential store, and the project’s build tools. Everyone uses their own Codex login, model provider, and usage limits. Run `pact doctor` on each laptop to [check the setup](GUIDE.md#prepare-the-workstation).
+Connect the laptops to the same trusted network. Each needs Git, an authenticated Codex CLI, and an OS credential store. The host needs the project’s required check tools. Other laptops need the tools used by their own assignments. Everyone uses their own Codex login, model provider, and usage limits. Run `pact doctor` on each laptop to [check the setup](GUIDE.md#prepare-the-workstation).
 
 ### 1. Host the project
 
@@ -87,9 +87,17 @@ pact run "Implement /v2/search"
 pact status
 ```
 
-Use `pact history` to read shared messages and decisions. When the run reaches `review`, inspect the integration branch and test results. PACT leaves your checkout untouched and never pushes, merges, or deploys automatically.
+Follow `pact inbox --watch` for live team updates. Use `pact usage` for observed token counts and time spent working in parallel. When the run reaches `review`, inspect the integration branch and test results. PACT leaves your checkout untouched and never pushes, merges, or deploys automatically.
 
 [Plans and checks](GUIDE.md#plans-and-checks) · [Start from Codex](GUIDE.md#start-from-codex) · [Manage devices](GUIDE.md#device-controls) · [Review and recovery](GUIDE.md#review-and-recovery)
+
+## Coordinate from Codex
+
+Run `pact install-skill` with Pact 1.1 or run `go run ./cmd/pact install-skill` from this repository. Start a fresh Codex session and try the [Pact skill](skills/pact/SKILL.md).
+
+> Use $pact to check who owns the search endpoint, ask for the response format, and keep the UI and backend work separate. Tell me if either device needs help.
+
+The lead can coordinate through the CLI or [Pact MCP](GUIDE.md#start-from-codex). Isolated workers receive the same [collaboration instructions](skills/pact/references/worker.md) automatically. See [live coordination](GUIDE.md#live-coordination) for messages, interface agreements and task recovery.
 
 ## Update
 

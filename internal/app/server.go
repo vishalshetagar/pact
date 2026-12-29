@@ -22,6 +22,8 @@ import (
 	"github.com/vishalshetagar/pact/internal/transport"
 )
 
+type intervention struct{ ID, Target string }
+
 type server struct {
 	host     *Host
 	admin    string
@@ -71,7 +73,7 @@ func (s *server) serve(local bool) http.Handler {
 			return
 		}
 		switch route {
-		case "pause", "resume", "leave", "approvals", "approve", "reject":
+		case "refresh", "pause", "resume", "leave", "approvals", "approve", "reject":
 			var arg string
 			if !parse(&arg) {
 				return
@@ -80,6 +82,29 @@ func (s *server) serve(local bool) http.Handler {
 				e = errors.New("no local worker")
 			} else {
 				result, e = s.owner.control(route, arg)
+			}
+		case "retry", "recover", "reassign", "credit":
+			var v intervention
+			if !parse(&v) {
+				return
+			}
+			if route == "credit" {
+				e = s.host.credit(v.ID, v.Target)
+			} else {
+				if route != "reassign" {
+					v = intervention{}
+				}
+				e = s.host.resumeRun(route, v.ID, v.Target)
+			}
+		case "message", "inbox":
+			var m project.Message
+			if !parse(&m) {
+				return
+			}
+			if s.host == nil {
+				e = s.owner.remote.call(route, m, &result)
+			} else {
+				result, e = s.host.channel("host", route, m)
 			}
 		case "revoke":
 			var who string
@@ -100,6 +125,14 @@ func (s *server) serve(local bool) http.Handler {
 				e = s.host.store.Put("closed", s.closed)
 				s.mu.Unlock()
 			}
+		case "activity":
+			if s.host == nil {
+				var activity project.Activity
+				e = s.owner.remote.call("activity", nil, &activity)
+				result = activity
+			} else {
+				result, e = s.host.activity()
+			}
 		case "status":
 			if s.host == nil {
 				var st project.Status
@@ -119,7 +152,7 @@ func (s *server) serve(local bool) http.Handler {
 			if !parse(&after) {
 				return
 			}
-			result, e = s.host.readNotes("host", "", after)
+			result, e = s.host.channel("host", "history", project.Message{After: after})
 		case "run", "cancel":
 			var arg string
 			if !parse(&arg) {

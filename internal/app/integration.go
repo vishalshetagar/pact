@@ -1,12 +1,24 @@
 package app
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vishalshetagar/pact/internal/project"
+	"github.com/vishalshetagar/pact/internal/repository"
 )
+
+func (h *Host) failTask(t *project.Task, reason string) error {
+	t.State = "failed"
+	t.Retry = project.CleanText(reason)
+	t.Token = ""
+	h.run.Log("%s failed on %s: %s", t.ID, t.Owner, t.Retry)
+	h.run.SettleFailures()
+	return h.save()
+}
 
 func (h *Host) submit(who string, v project.Result) error {
 	// Only one integration can advance the branch. Other host operations
@@ -29,11 +41,18 @@ func (h *Host) submit(who string, v project.Result) error {
 		return errors.New("result message too long")
 	}
 	if v.Problem != "" {
+		if v.MissingTool != "" && !slices.Contains(h.profiles[who].Tools, v.MissingTool) {
+			for _, cmd := range h.run.RequiredChecks {
+				if len(cmd) > 0 && cmd[0] == v.MissingTool && !slices.Contains(t.Tools, v.MissingTool) {
+					t.Tools = append(slices.Clone(t.Tools), v.MissingTool)
+					return h.requeue(t, "local tool unavailable, resume checkpoint on a device with "+v.MissingTool)
+				}
+			}
+		}
 		if v.Transient {
 			return h.requeue(t, v.Problem)
 		}
-		t.State = "failed"
-		return h.block(fmt.Errorf("%s on %s: %s", t.ID, who, v.Problem))
+		return h.failTask(t, v.Problem)
 	}
 	revision, err := h.contractRevision()
 	if err != nil {
@@ -42,9 +61,13 @@ func (h *Host) submit(who string, v project.Result) error {
 	if t.Revision < revision {
 		return h.requeue(t, "project interface changed, review new contracts")
 	}
+	var credit string
+	if err := h.store.Get("credit/"+who, &credit); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	runID, tip, task := h.run.ID, h.run.Tip, *t
 	h.mu.Unlock()
-	commit, e := h.repo.Integrate(h.ctx, runID, tip, &task, v.Changes)
+	commit, e := h.repo.Integrate(h.ctx, runID, tip, &task, v.Changes, credit)
 	h.mu.Lock()
 	t = h.match(who, v.ID, v.Token)
 	if t == nil || h.run.ID != runID || h.run.Tip != tip {
@@ -58,10 +81,15 @@ func (h *Host) submit(who string, v project.Result) error {
 		return h.requeue(t, "project interface changed, review new contracts")
 	}
 	if e != nil {
+		if errors.Is(e, repository.ErrNoChanges) {
+			return h.failTask(t, e.Error())
+		}
 		if strings.Contains(e.Error(), "conflicting edit") {
 			return h.requeue(t, e.Error())
 		}
 		t.State = "failed"
+		t.Retry = project.CleanText(e.Error())
+		t.Token = ""
 		return h.block(fmt.Errorf("integrating %s: %w", t.ID, e))
 	}
 	if commit != h.run.Tip {
@@ -82,6 +110,7 @@ func (h *Host) submit(who string, v project.Result) error {
 	if e != nil {
 		return h.block(e)
 	}
+	h.run.SettleFailures()
 	for _, other := range h.run.Tasks {
 		if other.State != "done" {
 			return h.save()

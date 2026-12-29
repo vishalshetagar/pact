@@ -88,8 +88,16 @@ func (s *server) workerRequest(worker string, p transport.Packet) (any, error) {
 			return nil, s.host.beat(worker, v.ID, v.Token)
 		}
 		return nil, s.host.submit(worker, v)
+	case "activity":
+		return s.host.activity()
 	case "status":
 		return s.host.status(), nil
+	case "message", "inbox":
+		var m project.Message
+		if e := json.Unmarshal(p.Payload, &m); e != nil {
+			return nil, e
+		}
+		return s.host.channel(worker, p.Kind, m)
 	case "tool":
 		var req project.Action
 		if e := json.Unmarshal(p.Payload, &req); e != nil {

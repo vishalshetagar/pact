@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"time"
 
 	"github.com/vishalshetagar/pact/internal/project"
@@ -48,7 +48,7 @@ func (h *Host) reserveWork(who string) (*project.Work, string, error) {
 	if t == nil {
 		return nil, "", nil
 	}
-	history, err := h.readNotes(who, t.ID, -1)
+	history, err := h.briefing(who, t.ID)
 	if err == nil {
 		t.Revision, err = h.contractRevision()
 	}
@@ -56,9 +56,9 @@ func (h *Host) reserveWork(who string) (*project.Work, string, error) {
 		h.block(err)
 		return nil, "", err
 	}
-	w := &project.Work{RunID: h.run.ID, History: history, Task: *t, Objective: h.run.Objective, Plan: h.plan}
+	w := &project.Work{Collaboration: true, RequiredChecks: h.run.RequiredChecks, RunID: h.run.ID, History: history, Task: *t, Objective: h.run.Objective, Plan: h.plan}
 	for _, s := range h.run.Tasks {
-		if s.State == "done" {
+		if s.State == "done" && slices.Contains(t.Needs, s.ID) {
 			w.Context = append(w.Context, s.ID+": "+s.Summary)
 		}
 	}
@@ -161,13 +161,13 @@ func (h *Host) presence(who string, p project.Presence) error {
 
 func (h *Host) requeue(t *project.Task, reason string) error {
 	t.Token = ""
-	t.Retry = reason
+	t.Retry = project.CleanText(reason)
 	t.State = "pending"
 	t.Owner = ""
-	h.run.Log("%s requeued: %s", t.ID, reason)
-	if t.Attempt >= 3 {
+	h.run.Log("%s requeued: %s", t.ID, t.Retry)
+	if t.Attempt-t.RetryBase >= 3 {
 		t.State = "failed"
-		return h.block(fmt.Errorf("%s exhausted retries: %s", t.ID, reason))
+		h.run.SettleFailures()
 	}
 	return h.save()
 }

@@ -31,13 +31,16 @@ func TestLeadMCP(t *testing.T) {
 	defer session.Close()
 	list, e := session.ListTools(t.Context(), nil)
 	must(t, e)
-	if len(list.Tools) != 3 {
+	if len(list.Tools) != 7 {
 		t.Fatal("incorrect MCP scope")
 	}
-	for _, tool := range []string{"start_run", "start_run", "get_run_status", "list_blockers"} {
+	for _, tool := range []string{"start_run", "start_run", "get_run_status", "list_blockers", "send_message", "read_messages", "get_usage", "get_activity"} {
 		input := map[string]any{}
 		if tool == "start_run" {
 			input = map[string]any{"objective": "implement", "request_id": "demo"}
+		}
+		if tool == "send_message" {
+			input = map[string]any{"text": "contract ready"}
 		}
 		reply, e := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: input})
 		must(t, e)

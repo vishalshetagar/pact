@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vishalshetagar/pact/internal/agent/codex"
 	"github.com/vishalshetagar/pact/internal/pairing"
 	"github.com/vishalshetagar/pact/internal/project"
 	"github.com/vishalshetagar/pact/internal/storage"
@@ -88,6 +89,10 @@ func workLoop(ctx context.Context, p peer, name string, a executor) error {
 			e = errors.New("handoff exceeds 8 KiB")
 		}
 		if e != nil {
+			var missing *codex.MissingTool
+			if errors.As(e, &missing) {
+				v.MissingTool = missing.Name
+			}
 			v.Transient = errors.Is(e, context.DeadlineExceeded) || strings.Contains(e.Error(), "before replying") || strings.Contains(e.Error(), "temporarily unavailable")
 			v.Changes = nil
 			v.Summary = ""

@@ -18,6 +18,7 @@ func Command() *cobra.Command {
 		root.AddCommand(c)
 		return c
 	}
+	add("install-skill", "Install the bundled Pact workflow in this user's Codex skills", 0, installSkillCLI)
 	add("install", "Install Pact for this user and configure PATH", 0, installCLI)
 	add("verify FILE", "Verify an installer with the adjacent SHA256SUMS and SHA256SUMS.sig", 1, verifyCLI)
 	add("update", "Install the latest stable Pact release from GitHub", 0, updateCLI).Flags().Bool("check", false, "Check for an update without installing it")
@@ -52,6 +53,17 @@ func Command() *cobra.Command {
 		add(v+" ID", v+" the specified request or device", 1, controlCLI)
 	}
 	add("enrollment open|closed", "Allow or suspend new enrollments", 1, controlCLI)
+	add("refresh", "Rescan the local worker's tools and account capacity", 0, controlCLI)
+	add("message TEXT", "Send a run update, optionally to a specific task or device", 1, controlCLI).Flags().String("to", "", "task or device ID, host for the lead")
+	inbox := add("inbox", "Read current run messages visible to this device", 0, controlCLI)
+	inbox.Flags().Int64("after", 0, "read after this sequence number")
+	inbox.Flags().BoolP("watch", "w", false, "stream new messages until interrupted")
+	add("activity", "Show concise live ownership, blockers and current interface previews as JSON", 0, controlCLI)
+	add("usage", "Show observed token totals and per-attempt usage as JSON", 0, controlCLI)
+	add("recover", "Resume a blocked plan or rerun required checks on its pinned tip", 0, controlCLI)
+	add("retry", "Requeue failed and interrupted tasks", 0, controlCLI).Flags().Bool("failed", false, "retry failed and interrupted work only")
+	add("reassign TASK", "Transfer an unfinished assignment using its last safe checkpoint", 1, controlCLI).Flags().String("to", "", "available target device ID")
+	add("credit DEVICE IDENTITY", "Opt into a Git co-author trailer using Name <email> or - to clear", 2, controlCLI)
 	add("history", "Inspect shared project history", 0, controlCLI).Flags().Int64("after", 0, "start after this event sequence")
 	join.Flags().String("address", "", "host IP:port when mDNS is unavailable")
 	add("run OBJECTIVE", "Start one run on the active host", 1, controlCLI).Flags().String("request-id", "", "idempotent run request ID")

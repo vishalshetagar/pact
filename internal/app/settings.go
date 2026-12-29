@@ -43,13 +43,16 @@ func password(label string) ([]byte, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return nil, errors.New("a terminal is required for the hidden password prompt")
 	}
-	fmt.Print(label)
-	b, e := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if e == nil && (len(b) < 10 || len(b) > 72) {
-		e = errors.New("use a password of 10–72 bytes")
+	for {
+		fmt.Print(label)
+		b, e := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Println()
+		if e != nil || len(b) >= 10 && len(b) <= 72 {
+			return b, e
+		}
+		clear(b)
+		fmt.Println("Use 10 to 72 bytes. Each English letter or digit counts as one byte. Some symbols use more. Try again.")
 	}
-	return b, e
 }
 
 func confirm(msg string) bool {
@@ -60,7 +63,7 @@ func confirm(msg string) bool {
 
 func workerControl(route string) bool {
 	switch route {
-	case "pause", "resume", "leave", "approve", "reject", "approvals", "status", "agents", "tasks", "logs":
+	case "activity", "message", "inbox", "usage", "refresh", "pause", "resume", "leave", "approve", "reject", "approvals", "status", "agents", "tasks", "logs":
 		return true
 	}
 	return false
@@ -94,7 +97,7 @@ func location(ctx context.Context, name, command string) (string, error) {
 			ok := st.Get("config", &cfg) == nil && (name == "" || cfg.Name == name)
 			running := st.Get("endpoint", &ep) == nil
 			st.Close()
-			if ok && (running || !workerControl(command) || command == "status" || command == "logs") {
+			if ok && (running || !workerControl(command) || command == "status" || command == "logs" || command == "usage") {
 				return dir, nil
 			}
 		}

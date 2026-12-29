@@ -60,7 +60,8 @@ func TestInstalledPipeline(t *testing.T) {
 		for _, v := range []map[string]any{
 			{"type": "response.created", "response": map[string]any{"id": rid, "status": "in_progress"}},
 			{"type": "response.output_item.done", "output_index": 0, "item": item},
-			{"type": "response.completed", "response": map[string]any{"id": rid, "status": "completed", "output": []map[string]any{item}}},
+			{"type": "response.completed", "response": map[string]any{"id": rid, "status": "completed", "output": []map[string]any{item},
+				"usage": map[string]any{"input_tokens": 80, "input_tokens_details": map[string]int{"cached_tokens": 30}, "output_tokens": 20, "output_tokens_details": map[string]int{"reasoning_tokens": 5}, "total_tokens": 100}}},
 		} {
 			b, _ := json.Marshal(v)
 			fmt.Fprintf(w, "data: %s\n\n", b)
@@ -120,7 +121,11 @@ func TestInstalledPipeline(t *testing.T) {
 			if len(r.Evidence) != 1 || r.Evidence[0].Commit != r.Tip || r.Tasks[0].Owner == r.Tasks[1].Owner {
 				t.Fatal("incorrect distributed result")
 			}
-			t.Logf("%d provider requests, combined tests passed on %.10s", calls.Load(), r.Tip)
+			report := r.Report()
+			if len(report.Attempts) != 4 || len(report.ByDevice) != 2 || report.Observed.Total != int64(calls.Load())*100 || report.Observed.Cached != int64(calls.Load())*30 {
+				t.Fatalf("wrong thread usage: %+v", report)
+			}
+			t.Logf("%d provider requests, %d fixture tokens, combined tests passed on %.10s", calls.Load(), report.Observed.Total, r.Tip)
 			break
 		}
 		select {

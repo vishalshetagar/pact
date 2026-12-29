@@ -7,7 +7,8 @@ import (
 type limits struct {
 	Ordinary *bool `json:"ordinaryUsageAllowed"`
 	Rates    struct {
-		Spend              bool `json:"spendControlReached"`
+		Credits            *struct{ HasCredits, Unlimited bool } `json:"credits"`
+		Spend              bool                                  `json:"spendControlReached"`
 		Primary, Secondary *struct {
 			Used int `json:"usedPercent"`
 		}
@@ -15,7 +16,13 @@ type limits struct {
 }
 
 func (l limits) capacity() string {
-	if l.Ordinary != nil && !*l.Ordinary || l.Rates.Spend {
+	if l.Rates.Spend {
+		return "exhausted"
+	}
+	if c := l.Rates.Credits; c != nil && c.HasCredits && c.Unlimited {
+		return "available"
+	}
+	if l.Ordinary != nil && !*l.Ordinary {
 		return "exhausted"
 	}
 	high := -1

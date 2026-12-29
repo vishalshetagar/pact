@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"database/sql"
@@ -88,15 +89,20 @@ func serveCLI(c *cobra.Command, args []string) error {
 		var passwordBytes []byte
 		rotate, _ := c.Flags().GetBool("rotate-password")
 		if rotate || store.Get("registration", &reg) != nil {
+			fmt.Println("Choose a unique password of 10 to 72 bytes for joining this workstation.")
 			pw, err := password("New workstation password: ")
 			if err != nil {
 				return err
 			}
 			second, err := password("Repeat password: ")
 			if err != nil {
+				clear(pw)
 				return err
 			}
-			if string(pw) != string(second) {
+			match := bytes.Equal(pw, second)
+			clear(second)
+			if !match {
+				clear(pw)
 				return errors.New("passwords differ")
 			}
 			passwordBytes = pw
@@ -138,6 +144,7 @@ func serveCLI(c *cobra.Command, args []string) error {
 	if owner.runtime <= 0 {
 		return errors.New("task timeout must be positive")
 	}
+	owner.disabled = true
 	server := &server{host: h, admin: project.NewID() + project.NewID(), auth: auth, stop: stop, owner: owner}
 	if er := store.Get("closed", &server.closed); er != nil && !errors.Is(er, sql.ErrNoRows) {
 		return er
@@ -188,6 +195,9 @@ func serveCLI(c *cobra.Command, args []string) error {
 		}
 	}
 	if !noWorker {
+		owner.mu.Lock()
+		owner.disabled = false
+		owner.mu.Unlock()
 		if e = owner.announce(); e != nil {
 			return e
 		}

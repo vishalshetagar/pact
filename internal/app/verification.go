@@ -40,6 +40,9 @@ func checkSuite(ctx context.Context, r repository.Repo, tip string, checks [][]s
 }
 
 func (h *Host) beginChecks() error {
+	if err := h.checkPolicy(); err != nil {
+		return h.block(err)
+	}
 	h.run.State = "checking"
 	h.run.Log("checking assembled commit %s", h.run.Tip)
 	if e := h.save(); e != nil {

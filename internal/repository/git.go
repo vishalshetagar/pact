@@ -69,12 +69,16 @@ func (r Repo) Base(ctx context.Context) (string, error) {
 	return r.Ref(ctx, "HEAD")
 }
 
+// ErrNoChanges marks an empty implementation, which can be retried without
+// interrupting unrelated work.
+var ErrNoChanges = errors.New("implementation returned no effective changes")
+
 // Build a commit through a private index. The owner's HEAD, index and working
 // files stay untouched even when a task edits a file the owner has open.
-func (r Repo) Integrate(ctx context.Context, runID, tip string, t *project.Task, change project.Changes) (string, error) {
+func (r Repo) Integrate(ctx context.Context, runID, tip string, t *project.Task, change project.Changes, credit ...string) (string, error) {
 	if len(change) == 0 {
 		if len(t.Paths) > 0 {
-			return "", errors.New("implementation returned no changes")
+			return "", ErrNoChanges
 		}
 		return tip, nil
 	}
@@ -145,9 +149,16 @@ func (r Repo) Integrate(ctx context.Context, runID, tip string, t *project.Task,
 		return "", e
 	}
 	if tree == parentTree {
-		return "", errors.New("no effective changes")
+		return "", ErrNoChanges
 	}
-	commit, e := git(nil, "commit-tree", tree, "-p", tip, "-m", "pact "+runID+" / "+t.ID+" / "+t.Owner)
+	args := []string{"commit-tree", tree, "-p", tip, "-m", "pact " + runID + " / " + t.ID + " / " + t.Owner}
+	if len(credit) > 0 && credit[0] != "" {
+		if strings.ContainsAny(credit[0], "\r\n\x00") {
+			return "", errors.New("invalid co-author")
+		}
+		args = append(args, "-m", "Co-authored-by: "+credit[0])
+	}
+	commit, e := git(nil, args...)
 	if e != nil {
 		return "", e
 	}

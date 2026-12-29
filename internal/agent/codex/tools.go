@@ -9,31 +9,42 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/vishalshetagar/pact/internal/project"
 	"github.com/vishalshetagar/pact/internal/repository"
 )
 
 type runtimeTask struct {
-	ctx    context.Context
-	dir    string
-	work   *project.Work
-	device Device
+	onUsage  func(project.Tokens)
+	cursor   int64
+	lastRead time.Time
+	missing  string
+	ctx      context.Context
+	dir      string
+	work     *project.Work
+	device   Device
 }
 
 type toolInput struct {
-	Path  string `json:"path,omitempty"`
-	Text  string `json:"text,omitempty"`
-	To    string `json:"to,omitempty"`
-	After int64  `json:"after,omitempty"`
+	Topic     string `json:"topic,omitempty"`
+	automatic bool
+	Path      string `json:"path,omitempty"`
+	Text      string `json:"text,omitempty"`
+	To        string `json:"to,omitempty"`
+	After     int64  `json:"after,omitempty"`
 }
 
 var projectTools = map[string]string{
-	"get_task_context": "Read project history and team decisions after an optional event number.",
+	"get_task_context": "Get current pinned interfaces and recent team notes. Optional after retrieves a page of updates.",
+	"report_progress":  "Update live status with current work and next handoff.",
+	"notify_lead":      "Send the host a concise question or milestone.",
+	"read_handoff":     "Read a direct prerequisite handoff by task ID in text.",
+	"read_plan":        "Read up to 8000 bytes of the full plan at optional byte offset after.",
 	"list_active_work": "List in-progress assignments.",
-	"read_messages":    "Read authorized team messages after an optional event number.",
+	"read_messages":    "Read new team messages since the last read. Set after to an explicit sequence to replay.",
 	"send_message":     "Send project text to a task or worker ID in to. Omit to for broadcast.",
-	"publish_contract": "Publish an agreed, versioned interface as text.",
+	"publish_contract": "Publish a versioned interface. Reuse a stable topic for revisions.",
 	"record_decision":  "Share an architectural decision and rationale.",
 	"report_blocker":   "Tell the team about an obstacle.",
 	"save_checkpoint":  "Save scoped file edits and a handoff summary.",
@@ -43,6 +54,9 @@ func (rt *runtimeTask) tools() []fields {
 	desc := map[string]string{"list_files": "List project files.", "read_file": "Read a project file. Optional after is a byte offset."}
 	if rt.work != nil {
 		for k, v := range projectTools {
+			if !rt.work.Collaboration && (k == "notify_lead" || k == "report_progress") {
+				continue
+			}
 			desc[k] = v
 		}
 		desc["run_check"] = "Run a locally authorized project check by name in text."
@@ -62,11 +76,14 @@ func (rt *runtimeTask) tools() []fields {
 		}
 		switch k {
 		case "list_files", "list_active_work", "delete_file":
-		case "read_file", "read_messages", "get_task_context":
+		case "read_file", "read_messages", "get_task_context", "read_plan":
 			props["after"] = fields{"type": "integer"}
 		default:
 			props["text"] = fields{"type": "string"}
 			required = append(required, "text")
+		}
+		if k == "publish_contract" && rt.work.Collaboration {
+			props["topic"] = fields{"type": "string"}
 		}
 		if k == "send_message" {
 			props["to"] = fields{"type": "string"}
@@ -85,9 +102,20 @@ func (rt *runtimeTask) dispatch(raw []byte) (any, error) {
 	if e := json.Unmarshal(raw, &req); e != nil {
 		return nil, e
 	}
+	if req.Tool == "read_messages" {
+		var rawArgs struct{ Arguments map[string]json.RawMessage }
+		if json.Unmarshal(raw, &rawArgs) == nil && rawArgs.Arguments["after"] == nil {
+			req.Arguments.After = rt.cursor
+		}
+	}
 	v, e := rt.use(req.Tool, req.CallID, req.Arguments)
 	if e == nil && rt.device != nil && (req.Tool == "write_file" || req.Tool == "delete_file") {
 		rt.save("Automatic checkpoint after " + req.Tool + " " + req.Arguments.Path)
+	}
+	if e == nil && rt.device != nil && rt.work != nil && rt.work.Collaboration && time.Since(rt.lastRead) > 12*time.Second {
+		if updates, err := rt.inbox("read_messages", rt.cursor); err == nil && len(updates) > 0 {
+			v = fields{"result": v, "team_updates": updates}
+		}
 	}
 	if req.SupportedResultFormat == "structuredContent" {
 		if e != nil {
@@ -156,13 +184,25 @@ func (rt *runtimeTask) use(op, request string, a toolInput) (any, error) {
 	if rt.work == nil || rt.device == nil {
 		return nil, errors.New("worker assignment required")
 	}
-	if op == "run_check" {
-		return rt.device.RunCheck(rt.ctx, rt.dir, a.Text)
+	switch op {
+	case "read_handoff":
+		for _, line := range rt.work.Context {
+			if strings.HasPrefix(line, a.Text+": ") {
+				return line, nil
+			}
+		}
+		return nil, errors.New("supply a direct prerequisite task ID")
+	case "read_plan":
+		return planPage(rt.work.Plan, a.After)
+	case "read_messages", "get_task_context":
+		return rt.inbox(op, a.After)
+	case "run_check":
+		return rt.check(a.Text)
 	}
 	if projectTools[op] == "" {
 		return nil, errors.New("unknown tool")
 	}
-	req := project.Action{Op: op, Text: a.Text, To: a.To, Request: request, After: a.After}
+	req := project.Action{Topic: a.Topic, Automatic: a.automatic, Op: op, Text: a.Text, To: a.To, Request: request, After: a.After}
 	if op == "save_checkpoint" {
 		req.Patch, e = repository.ReadChanges(rt.dir, rt.work.Original(), rt.work.Task.Spec)
 		if e != nil {
@@ -170,12 +210,6 @@ func (rt *runtimeTask) use(op, request string, a toolInput) (any, error) {
 		}
 	}
 	return rt.device.Send(rt.work, req)
-}
-
-func (rt *runtimeTask) progress(text string) {
-	if rt.device != nil && rt.work != nil {
-		_, _ = rt.device.Send(rt.work, project.Action{Op: "progress", Text: text})
-	}
 }
 
 func (rt *runtimeTask) approval(m rpcMessage) (any, error) {
@@ -189,6 +223,6 @@ func (rt *runtimeTask) approval(m rpcMessage) (any, error) {
 
 func (rt *runtimeTask) save(reason string) {
 	if rt.work != nil {
-		_, _ = rt.use("save_checkpoint", project.NewID(), toolInput{Text: strings.TrimSpace(fmt.Sprintf("%s on %s", reason, rt.work.Task.ID))})
+		_, _ = rt.use("save_checkpoint", project.NewID(), toolInput{automatic: true, Text: strings.TrimSpace(fmt.Sprintf("%s on %s", reason, rt.work.Task.ID))})
 	}
 }

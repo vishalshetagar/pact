@@ -37,7 +37,7 @@ func controlCLI(c *cobra.Command, args []string) error {
 	if e == nil {
 		cli, e = newClient(ctx, ep)
 	}
-	if e != nil && c.Name() != "status" && c.Name() != "logs" {
+	if e != nil && c.Name() != "status" && c.Name() != "logs" && c.Name() != "usage" {
 		return fmt.Errorf("start pact host %q", cfg.Name)
 	}
 	switch c.Name() {
@@ -51,7 +51,22 @@ func controlCLI(c *cobra.Command, args []string) error {
 			fmt.Println("Run", key, "started. Follow with pact status --watch")
 		}
 		return e
-	case "pause", "resume", "leave", "revoke", "approvals", "approve", "reject", "enrollment", "history":
+	case "retry", "recover", "reassign", "credit":
+		var req intervention
+		if c.Name() == "retry" {
+			if failed, _ := c.Flags().GetBool("failed"); !failed {
+				return errors.New("use pact retry --failed")
+			}
+		}
+		if len(args) > 0 {
+			req.ID = args[0]
+			req.Target, _ = c.Flags().GetString("to")
+		}
+		if len(args) > 1 {
+			req.Target = args[1]
+		}
+		return cli.call(c.Name(), req, nil)
+	case "activity", "message", "inbox", "refresh", "pause", "resume", "leave", "revoke", "approvals", "approve", "reject", "enrollment", "history":
 		return deviceCommands(c, cli, args)
 	case "stop":
 		return cli.call("stop", nil, nil)
@@ -78,6 +93,9 @@ func controlCLI(c *cobra.Command, args []string) error {
 			if e != nil {
 				return e
 			}
+		}
+		if c.Name() == "usage" {
+			return json.NewEncoder(os.Stdout).Encode(st.Run.Report())
 		}
 		if c.Name() == "agents" {
 			for _, w := range st.Workers {
@@ -119,6 +137,38 @@ func deviceCommands(c *cobra.Command, cli *client, args []string) error {
 	var arg any = ""
 	if len(args) > 0 {
 		arg = args[0]
+	}
+	if c.Name() == "message" {
+		to, _ := c.Flags().GetString("to")
+		arg = project.Message{Text: args[0], To: to}
+	}
+	if c.Name() == "inbox" {
+		after, _ := c.Flags().GetInt64("after")
+		watch, _ := c.Flags().GetBool("watch")
+		if watch {
+			encoder := json.NewEncoder(os.Stdout)
+			for {
+				var notes []project.Note
+				if err := cli.call("inbox", project.Message{After: after}, &notes); err != nil {
+					return err
+				}
+				for _, n := range notes {
+					if err := encoder.Encode(n); err != nil {
+						return err
+					}
+					after = n.Sequence
+				}
+				if len(notes) == 60 {
+					continue
+				}
+				select {
+				case <-c.Context().Done():
+					return nil
+				case <-time.After(time.Second):
+				}
+			}
+		}
+		arg = project.Message{After: after}
 	}
 	if c.Name() == "history" {
 		arg, _ = c.Flags().GetInt64("after")

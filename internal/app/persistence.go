@@ -3,12 +3,14 @@ package app
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 func (h *Host) save() error {
 	if h.fatal != nil {
 		return h.fatal
 	}
+	h.run.Observe(time.Now())
 	if e := h.store.SaveRun(&h.run); e != nil {
 		h.fatal = fmt.Errorf("cannot persist run, stop and reconcile: %w", e)
 		if h.cancel != nil {
@@ -24,6 +26,8 @@ func (h *Host) restore() error {
 		return e
 	}
 	h.run = r
+	// Do not attribute downtime between the last save and restart to workers.
+	h.run.Timing.Leases = 0
 	if !r.Active() {
 		return nil
 	}
@@ -52,6 +56,7 @@ func (h *Host) restore() error {
 		}
 	}
 	complete := true
+	h.run.SettleFailures()
 	for _, t := range h.run.Tasks {
 		if t.State != "done" {
 			complete = false

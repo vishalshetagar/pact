@@ -64,6 +64,13 @@ func TestHostLifecycle(t *testing.T) {
 			if r.State != "running" || r.Objective != "Implement" {
 				t.Fatal("lost saved run")
 			}
+			must(t, command("message", "Confirm changes", "--to", "units"))
+			must(t, command("inbox", "--after", "0"))
+			must(t, command("usage"))
+			must(t, command("activity"))
+			if command("retry") == nil || command("reassign", "units", "--to", "missing") == nil {
+				t.Fatal("invalid control accepted")
+			}
 			must(t, command("cancel", r.ID))
 		}
 		must(t, command("stop"))

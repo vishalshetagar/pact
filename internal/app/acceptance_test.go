@@ -63,14 +63,34 @@ func TestFourDeviceWorkstation(t *testing.T) {
 	if len(h.status().Workers) != 4 {
 		t.Fatal("not four ready workers")
 	}
+	// Route operator messages through the same authenticated peer session.
+	var seq int64
+	must(t, pcs[0].call("message", project.Message{To: jobs[2].Task.ID, Text: "Confirm the interface"}, &seq))
+	var inbox []project.Note
+	must(t, pcs[2].call("inbox", project.Message{}, &inbox))
+	if len(inbox) != 1 || inbox[0].Author != jobs[0].Task.Owner || inbox[0].Sequence != seq {
+		t.Fatal(inbox)
+	}
+	must(t, pcs[1].call("inbox", project.Message{}, &inbox))
+	if len(inbox) != 0 {
+		t.Fatal("private message was broadcast")
+	}
+	if pcs[1].call("recover", nil, nil) == nil {
+		t.Fatal("peer gained host control")
+	}
 	// B publishes a contract and D learns about it while still running.
 	publish := project.Action{ID: jobs[0].Task.ID, Token: jobs[0].Task.Token, Op: "publish_contract", Text: "WeatherResponse v2"}
 	must(t, pcs[0].call("tool", publish, nil))
 	read := func(w *project.Work) project.Action {
-		return project.Action{ID: w.Task.ID, Token: w.Task.Token, Op: "read_messages"}
+		return project.Action{ID: w.Task.ID, Token: w.Task.Token, Op: "read_messages", After: seq}
 	}
 	_, e = h.action("host", read(primary))
 	must(t, e)
+	var activity project.Activity
+	must(t, pcs[2].call("activity", nil, &activity))
+	if len(activity.Tasks) != 5 || len(activity.Contracts) != 1 || activity.Contracts[0].Body != publish.Text {
+		t.Fatal(activity)
+	}
 	var messages []project.Note
 	must(t, pcs[2].call("tool", read(jobs[2]), &messages))
 	if len(messages) != 1 || messages[0].Body != publish.Text {

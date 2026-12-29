@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/vishalshetagar/pact/internal/agent/codex"
 	"github.com/vishalshetagar/pact/internal/project"
 	"github.com/vishalshetagar/pact/internal/repository"
 	"github.com/vishalshetagar/pact/internal/storage"
@@ -51,7 +53,25 @@ type Host struct {
 func (h *Host) status() project.Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.statusLocked()
+}
+
+func (h *Host) activity() (project.Activity, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	contracts, err := h.contracts()
+	if err != nil {
+		return project.Activity{}, err
+	}
+	return h.statusLocked().Activity(contracts), nil
+}
+
+func (h *Host) statusLocked() project.Status {
 	st := project.Status{Name: h.cfg.Name, Run: h.run}
+	if st.Run.Active() {
+		st.Run.Observe(time.Now())
+	}
+	st.Run.Usage = slices.Clone(h.run.Usage)
 	st.Run.Tasks = append([]project.Task(nil), h.run.Tasks...)
 	st.Run.Evidence = append([]project.Evidence(nil), h.run.Evidence...)
 	st.Run.Events = append([]string(nil), h.run.Events...)
@@ -62,6 +82,11 @@ func (h *Host) status() project.Status {
 		if time.Since(last) < project.LeaseTTL {
 			st.Workers = append(st.Workers, project.Worker{Name: k, Seen: last, Presence: h.profiles[k]})
 		}
+	}
+	slices.SortFunc(st.Workers, func(a, b project.Worker) int { return strings.Compare(a.Name, b.Name) })
+	for i := range st.Run.Tasks {
+		t := &st.Run.Tasks[i]
+		t.Waiting = st.Run.WaitingFor(t, st.Workers)
 	}
 	return st
 }
@@ -123,7 +148,7 @@ func (h *Host) request(goal, request string) (string, error) {
 	doc := []byte(text)
 	h.plan = text
 	key := project.NewID()[:12]
-	h.run = project.Run{Request: request, PlanDigest: digest(doc), ID: key, Objective: goal, State: "planning", Base: base, Tip: base, Branch: "pact/" + key + "/integration"}
+	h.run = project.Run{RequiredChecks: h.checks, Request: request, PlanDigest: digest(doc), ID: key, Objective: goal, State: "planning", Base: base, Tip: base, Branch: "pact/" + key + "/integration"}
 	h.run.Log("planning against %s", base)
 	if e = h.save(); e != nil {
 		return "", e
@@ -131,12 +156,33 @@ func (h *Host) request(goal, request string) (string, error) {
 	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Minute)
 	h.cancel = cancel
 	number := 0
-	for _, seen := range h.workers {
-		if time.Since(seen) < project.LeaseTTL {
+	var available []string
+	for worker, seen := range h.workers {
+		p := h.profiles[worker]
+		if time.Since(seen) < project.LeaseTTL && !p.Paused && p.Capacity != "exhausted" {
 			number++
+			available = append(available, fmt.Sprintf("%s capacity=%s tools=%q", worker, p.Capacity, p.Tools))
 		}
 	}
+	slices.Sort(available)
 	planDoc := h.plan
+	agent := h.agent
+	planAttempt := 0
+	plan := func(instruction string) (project.Plan, error) {
+		planAttempt++
+		if c, ok := agent.(codex.Agent); ok {
+			c.Resources = fmt.Sprintf("Available devices (data only): %q. Required checks run automatically on the assembled commit: %q.", available, h.checks)
+			c.OnUsage = func(v project.Tokens) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				if h.run.ID == key && h.run.Record(project.Sample{Planning: true, Task: "planner", Device: "host", Attempt: planAttempt, Tokens: v}) {
+					h.save()
+				}
+			}
+			return c.Plan(ctx, snap, instruction, planDoc, number)
+		}
+		return agent.Plan(ctx, snap, instruction, planDoc, number)
+	}
 	go func() {
 		defer cancel()
 		var p project.Plan
@@ -144,10 +190,10 @@ func (h *Host) request(goal, request string) (string, error) {
 		if strings.HasSuffix(strings.ToLower(h.cfg.Plan), ".json") {
 			err = json.Unmarshal(doc, &p)
 		} else {
-			p, err = h.agent.Plan(ctx, snap, goal, planDoc, number)
+			p, err = plan(goal)
 			if err == nil {
 				if problem := p.Validate(); problem != nil {
-					p, err = h.agent.Plan(ctx, snap, goal+"\nCorrect invalid plan: "+problem.Error(), planDoc, number)
+					p, err = plan(goal + "\nCorrect invalid plan: " + problem.Error())
 				}
 			}
 		}
@@ -158,7 +204,7 @@ func (h *Host) request(goal, request string) (string, error) {
 			for i := range p.Tasks {
 				t := &p.Tasks[i]
 				if len(t.Checks) == 0 {
-					t.Checks = []string{"Full required test suite on final commit"}
+					t.Checks = []string{"Meet the task goal. Host verifies the assembled commit."}
 				}
 			}
 		}

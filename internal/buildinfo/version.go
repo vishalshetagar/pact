@@ -2,4 +2,4 @@
 package buildinfo
 
 // Version is also settable with -ldflags -X for upgrade smoke tests.
-var Version = "1.0.1"
+var Version = "1.1.0"

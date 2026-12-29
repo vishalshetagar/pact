@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ type deviceControl struct {
 	stop       context.CancelFunc
 	paused     bool
 	monitoring bool
+	disabled   bool
 	leaving    bool
 	task       *project.Work
 	current    func(string)
@@ -56,12 +56,25 @@ func controller(ctx context.Context, stop context.CancelFunc, h *Host, remote *c
 	if remote != nil {
 		d.device = pairing.DeviceID(remote.device.Certificate[0])
 	}
+	d.scanTools()
+	return d, nil
+}
+
+func detectedTools() []string {
+	var tools []string
 	for _, name := range []string{"git", "codex", "go", "python", "python3", "node", "npm", "cargo", "java", "dotnet", "make", "pytest"} {
-		if _, e := exec.LookPath(name); e == nil {
-			d.tools = append(d.tools, name)
+		if _, e := codex.ResolveTool(name); e == nil {
+			tools = append(tools, name)
 		}
 	}
-	return d, nil
+	return tools
+}
+
+func (d *deviceControl) scanTools() {
+	tools := detectedTools()
+	d.mu.Lock()
+	d.tools = tools
+	d.mu.Unlock()
 }
 
 func (d *deviceControl) close() { os.RemoveAll(d.cache.Dir) }
@@ -86,8 +99,11 @@ func (d *deviceControl) monitor() {
 	d.mu.Unlock()
 	for d.ctx.Err() == nil {
 		ctx, stop := context.WithTimeout(d.ctx, 15*time.Second)
+		d.scanTools()
 		if value, err := codex.ReadCapacity(ctx); err == nil {
 			d.SetCapacity(value)
+		} else {
+			d.announce()
 		}
 		stop()
 		select {
@@ -165,7 +181,27 @@ func (d *deviceControl) checkpoint(reason string) {
 }
 
 func (d *deviceControl) control(op, arg string) (any, error) {
+	d.mu.Lock()
+	disabled := d.disabled
+	d.mu.Unlock()
+	if disabled {
+		return nil, errors.New("no local worker running on this host")
+	}
 	switch op {
+	case "refresh":
+		d.scanTools()
+		ctx, cancel := context.WithTimeout(d.ctx, 12*time.Second)
+		defer cancel()
+		value, err := codex.ReadCapacity(ctx)
+		if err == nil {
+			d.SetCapacity(value)
+		}
+		if e := d.announce(); e != nil {
+			return nil, e
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return map[string]any{"tools": d.tools, "capacity": d.cap, "capacity_refreshed": err == nil}, nil
 	case "pause", "resume", "leave":
 		if op == "leave" && d.remote == nil {
 			return nil, errors.New("use stop to close the workstation")
@@ -190,6 +226,7 @@ func (d *deviceControl) control(op, arg string) (any, error) {
 			return "left", e
 		}
 		if op == "resume" {
+			d.scanTools()
 			go d.monitor()
 		}
 		return op, d.announce()

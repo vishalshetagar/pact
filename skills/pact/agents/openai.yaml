@@ -1,0 +1,4 @@
+interface:
+  display_name: "PACT"
+  short_description: "Coordinate Codex devices on a shared PACT project"
+  default_prompt: "Use $pact to coordinate the project across available devices and verify the combined result."

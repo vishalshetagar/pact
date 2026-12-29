@@ -60,6 +60,8 @@ func (r *Run) Choose(who string, now time.Time, allowed func(*Task) bool) *Task 
 	}
 	if s != nil {
 		s.Progress = ""
+		s.Target = ""
+		s.Started = now
 		s.State = "running"
 		s.Owner = who
 		s.Attempt++
@@ -87,11 +89,35 @@ func (r *Run) Expire(now time.Time) bool {
 		t.Token = ""
 		t.State = "pending"
 		t.Owner = ""
-		if t.Attempt >= 3 {
+		if t.Attempt-t.RetryBase >= 3 {
 			t.State = "failed"
-			r.State = "blocked"
-			r.Detail = "lease expired three times for " + t.ID
+			t.Retry = "lease expired three times"
 		}
 	}
+	if changed {
+		r.SettleFailures()
+	}
 	return changed
+}
+
+// SettleFailures lets unrelated chains finish, but never advances a failed run to review.
+func (r *Run) SettleFailures() {
+	if r.State != "running" {
+		return
+	}
+	var failed *Task
+	for i := range r.Tasks {
+		t := &r.Tasks[i]
+		if t.State == "running" || r.eligible(t) {
+			return
+		}
+		if t.State == "failed" || t.State == "interrupted" {
+			failed = t
+		}
+	}
+	if failed != nil {
+		r.State = "blocked"
+		r.Detail = failed.ID + ": " + failed.Retry
+		r.Log("blocked: %s", r.Detail)
+	}
 }

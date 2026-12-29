@@ -12,6 +12,10 @@ import (
 
 func doctor(ctx context.Context) error {
 	var errs []error
+	fmt.Printf("Detected worker tools: %q\n", detectedTools())
+	if _, err := codex.ResolveTool("go"); err != nil {
+		fmt.Println("Go unavailable here. Only devices running Go checks need it. After installing, run pact refresh.")
+	}
 	git, e := exec.CommandContext(ctx, "git", "--version").Output()
 	if e != nil {
 		errs = append(errs, e)

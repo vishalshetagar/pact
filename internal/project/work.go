@@ -5,11 +5,13 @@ import (
 )
 
 type Work struct {
-	RunID      string
-	History    []Note
-	BaseFiles  Snapshot
-	Bundle     []byte
-	BundleBase string
+	RequiredChecks [][]string
+	Collaboration  bool
+	RunID          string
+	History        []Note
+	BaseFiles      Snapshot
+	Bundle         []byte
+	BundleBase     string
 
 	Task            Task
 	Files           Snapshot
@@ -18,6 +20,7 @@ type Work struct {
 }
 
 type Result struct {
+	MissingTool                 string
 	Transient                   bool
 	ID, Token, Summary, Problem string
 	Changes                     Changes
@@ -55,12 +58,21 @@ type Presence struct {
 	LastTip  string   `json:"last_tip,omitempty"`
 }
 
+type Message struct {
+	Text  string `json:"text,omitempty"`
+	To    string `json:"to,omitempty"`
+	After int64  `json:"after,omitempty"`
+}
+
 type Note struct {
 	Sequence                                 int64 `json:"seq"`
 	Run, Task, Author, Kind, Recipient, Body string
 }
 
 type Action struct {
+	Usage                            Tokens
+	Topic                            string
+	Automatic                        bool
 	ID, Token, Op, Text, To, Request string
 	After                            int64
 	Patch                            Changes
